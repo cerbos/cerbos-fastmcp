@@ -15,6 +15,8 @@ server.
 
 ## Getting started
 
+Requires Python 3.11+ and FastMCP 4.x (`fastmcp>=4.2,<5`).
+
 ```bash
 pip install cerbos-fastmcp
 ```

@@ -5,24 +5,27 @@ from __future__ import annotations
 import asyncio
 import inspect
 import os
-from typing import Any, Awaitable, Callable, Optional
+from collections.abc import Awaitable, Callable, Sequence
+from typing import Any
+
+import mcp_types as mt
 from cerbos.engine.v1 import engine_pb2
 from cerbos.sdk.grpc.client import AsyncCerbosClient
 from cerbos.sdk.model import Principal, Resource
+from fastmcp.exceptions import McpError
 from fastmcp.server.dependencies import AccessToken, get_access_token
 from fastmcp.server.middleware import CallNext, Middleware, MiddlewareContext
-from fastmcp.tools.tool import Tool
+from fastmcp.tools import Tool, ToolResult
 from fastmcp.utilities import logging
 from google.protobuf import struct_pb2
-from mcp import McpError
-from mcp.types import (
-    CallToolRequestParams,
-    ErrorData,
-    ListToolsRequest,
-)
-
 
 logger = logging.get_logger("cerbos_middleware")
+
+UNAUTHORIZED_CODE = -32010
+
+
+def _unauthorized(reason: str) -> McpError:
+    return McpError(code=UNAUTHORIZED_CODE, message="Unauthorized", data=reason)
 
 PrincipalBuilder = Callable[
     [AccessToken],
@@ -35,12 +38,12 @@ class CerbosAuthorizationMiddleware(Middleware):
 
     def __init__(
         self,
-        cerbos_host: Optional[str] = None,
+        cerbos_host: str | None = None,
         *,
         principal_builder: PrincipalBuilder,
-        cerbos_client: Optional[AsyncCerbosClient] = None,
-        resource_kind: Optional[str] = None,
-        tls_verify: Optional[bool | str] = None,
+        cerbos_client: AsyncCerbosClient | None = None,
+        resource_kind: str | None = None,
+        tls_verify: bool | str | None = None,
     ) -> None:
         super().__init__()
 
@@ -85,19 +88,13 @@ class CerbosAuthorizationMiddleware(Middleware):
 
     async def on_call_tool(
         self,
-        context: MiddlewareContext[CallToolRequestParams],
-        call_next: CallNext[CallToolRequestParams, list[str]],
-    ) -> Any:
+        context: MiddlewareContext[mt.CallToolRequestParams],
+        call_next: CallNext[mt.CallToolRequestParams, ToolResult],
+    ) -> ToolResult:
         logger.info("Calling tool with Cerbos authorization")
         principal = await self._resolve_principal()
         if principal is None:
-            raise McpError(
-                ErrorData(
-                    code=-32010,
-                    message="Unauthorized",
-                    data="missing_principal",
-                )
-            )
+            raise _unauthorized("missing_principal")
 
         message = context.message
         tool_name = message.name
@@ -124,10 +121,7 @@ class CerbosAuthorizationMiddleware(Middleware):
                     "resource": resource.id,
                 },
             )
-            raise McpError(
-                ErrorData(code=-32010, message="Unauthorized",
-                          data="cerbos_denied")
-            )
+            raise _unauthorized("cerbos_denied")
 
         logger.debug(
             "Cerbos authorized tool call",
@@ -137,9 +131,9 @@ class CerbosAuthorizationMiddleware(Middleware):
 
     async def on_list_tools(
         self,
-        context: MiddlewareContext[ListToolsRequest],
-        call_next: CallNext[ListToolsRequest, list[Tool]],
-    ) -> list[Tool]:
+        context: MiddlewareContext[mt.ListToolsRequest],
+        call_next: CallNext[mt.ListToolsRequest, Sequence[Tool]],
+    ) -> Sequence[Tool]:
         logger.info("Listing tools with Cerbos authorization")
         try:
             await self._authorize_command("tools/list")
@@ -149,13 +143,7 @@ class CerbosAuthorizationMiddleware(Middleware):
         original_result = await call_next(context)
         principal = await self._resolve_principal()
         if principal is None:
-            raise McpError(
-                ErrorData(
-                    code=-32010,
-                    message="Unauthorized",
-                    data="missing_principal",
-                )
-            )
+            raise _unauthorized("missing_principal")
 
         authorized_tools = []
         for tool in original_result:
@@ -204,13 +192,7 @@ class CerbosAuthorizationMiddleware(Middleware):
         logger.info(f"Authorizing command: {command_name}")
         principal = await self._resolve_principal()
         if principal is None:
-            raise McpError(
-                ErrorData(
-                    code=-32010,
-                    message="Unauthorized",
-                    data="missing_principal",
-                )
-            )
+            raise _unauthorized("missing_principal")
 
         resource = Resource(id=command_name, kind=self._resource_kind)
 
@@ -224,10 +206,7 @@ class CerbosAuthorizationMiddleware(Middleware):
                     "resource": resource.id,
                 },
             )
-            raise McpError(
-                ErrorData(code=-32010, message="Unauthorized",
-                          data="cerbos_denied")
-            )
+            raise _unauthorized("cerbos_denied")
 
         logger.debug(
             "Cerbos authorized command call",
@@ -251,13 +230,7 @@ class CerbosAuthorizationMiddleware(Middleware):
             return await client.is_allowed(action, principal_pb, resource_pb)
         except Exception as exc:  # pragma: no cover - defensive logging
             logger.exception("Cerbos authorization failed", exc_info=exc)
-            raise McpError(
-                ErrorData(
-                    code=-32010,
-                    message="Unauthorized",
-                    data="cerbos_error",
-                )
-            ) from exc
+            raise _unauthorized("cerbos_error") from exc
 
     async def close(self) -> None:
         if self._owns_client and self._client is not None:
@@ -282,17 +255,11 @@ class CerbosAuthorizationMiddleware(Middleware):
                 )
             return self._client
 
-    async def _resolve_principal(self) -> Optional[Principal]:
+    async def _resolve_principal(self) -> Principal | None:
         token: AccessToken | None = get_access_token()
 
         if token is None:
-            raise McpError(
-                ErrorData(
-                    code=-32010,
-                    message="Unauthorized",
-                    data="principal_builder_error - no access token available",
-                )
-            )
+            raise _unauthorized("principal_builder_error - no access token available")
 
         try:
             principal = self._principal_builder(token)
@@ -300,13 +267,7 @@ class CerbosAuthorizationMiddleware(Middleware):
                 principal = await principal
         except Exception as exc:  # pragma: no cover - defensive logging
             logger.exception("Principal builder failed", exc_info=exc)
-            raise McpError(
-                ErrorData(
-                    code=-32010,
-                    message="Unauthorized",
-                    data="principal_builder_error",
-                )
-            ) from exc
+            raise _unauthorized("principal_builder_error") from exc
 
         if principal is not None and not isinstance(principal, Principal):
             raise TypeError(
