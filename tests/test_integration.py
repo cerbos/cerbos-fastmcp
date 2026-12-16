@@ -1,11 +1,10 @@
 from __future__ import annotations
 
 import os
-from typing import Callable
+from collections.abc import Callable
 
 import pytest
 import pytest_asyncio
-
 from cerbos.sdk.grpc.client import AsyncCerbosClient
 from cerbos.sdk.model import Principal
 from fastmcp.exceptions import McpError
@@ -84,7 +83,7 @@ async def test_greet_allows_admin(
         source="client",
     )
 
-    async def call_next(_: MiddlewareContext[CallToolRequestParams]) -> str:
+    async def call_next(context: MiddlewareContext[CallToolRequestParams]) -> str:
         return "OK"
 
     result = await middleware.on_call_tool(context, call_next)
@@ -109,7 +108,7 @@ async def test_admin_tool_denied_for_sales(
         source="client",
     )
 
-    async def call_next(_: MiddlewareContext[CallToolRequestParams]) -> str:
+    async def call_next(context: MiddlewareContext[CallToolRequestParams]) -> str:
         return "OK"
 
     with pytest.raises(McpError) as exc_info:
@@ -135,22 +134,22 @@ async def test_list_tools_filters_using_pdp(
     tools = [
         Tool(
             name="greet",
-            inputSchema={"type": "object", "properties": {"name": {"type": "string"}}},
+            input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
         ),
         Tool(
             name="admin_tool",
-            inputSchema={"type": "object", "properties": {}},
+            input_schema={"type": "object", "properties": {}},
         ),
         Tool(
             name="get_sales_data",
-            inputSchema={
+            input_schema={
                 "type": "object",
                 "properties": {"region": {"type": "string"}},
             },
         ),
     ]
 
-    async def call_next(_: MiddlewareContext[ListToolsRequest]) -> list[Tool]:
+    async def call_next(context: MiddlewareContext[ListToolsRequest]) -> list[Tool]:
         return tools
 
     result = await middleware.on_list_tools(context, call_next)

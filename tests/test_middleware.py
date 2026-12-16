@@ -1,9 +1,8 @@
 from __future__ import annotations
 
-from typing import Iterable
+from collections.abc import Iterable
 
 import pytest
-
 from cerbos.sdk.model import Principal, Resource
 from fastmcp.exceptions import McpError
 from fastmcp.server.dependencies import AccessToken
@@ -73,7 +72,7 @@ async def test_tool_call_allowed(
         message=CallToolRequestParams(name="greet", arguments={"name": "Alice"})
     )
 
-    async def call_next(_: MiddlewareContext[CallToolRequestParams]) -> str:
+    async def call_next(context: MiddlewareContext[CallToolRequestParams]) -> str:
         return "OK"
 
     result = await middleware.on_call_tool(context, call_next)
@@ -101,7 +100,7 @@ async def test_tool_call_denied(
         message=CallToolRequestParams(name="greet", arguments={"name": "Alice"})
     )
 
-    async def call_next(_: MiddlewareContext[CallToolRequestParams]) -> str:
+    async def call_next(context: MiddlewareContext[CallToolRequestParams]) -> str:
         return "OK"
 
     with pytest.raises(McpError) as exc:
@@ -131,15 +130,15 @@ async def test_list_tools_filters_denied_items(
     tools = [
         Tool(
             name="greet",
-            inputSchema={"type": "object", "properties": {"name": {"type": "string"}}},
+            input_schema={"type": "object", "properties": {"name": {"type": "string"}}},
         ),
         Tool(
             name="admin_tool",
-            inputSchema={"type": "object", "properties": {}},
+            input_schema={"type": "object", "properties": {}},
         ),
     ]
 
-    async def call_next(_: MiddlewareContext[ListToolsRequest]) -> list[Tool]:
+    async def call_next(context: MiddlewareContext[ListToolsRequest]) -> list[Tool]:
         return tools
 
     result = await middleware.on_list_tools(context, call_next)

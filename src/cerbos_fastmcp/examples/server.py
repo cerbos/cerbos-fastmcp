@@ -2,13 +2,11 @@
 
 from __future__ import annotations
 
-from typing import Optional
-
 from cerbos.sdk.model import Principal
 from fastmcp import FastMCP
+from fastmcp.exceptions import McpError
 from fastmcp.server.auth.providers.jwt import StaticTokenVerifier
 from fastmcp.server.dependencies import AccessToken
-from mcp import ErrorData, McpError
 
 from cerbos_fastmcp import CerbosAuthorizationMiddleware
 
@@ -49,11 +47,9 @@ def _principal_builder(token: AccessToken) -> Principal:
     user_id = token.claims.get("sub", "") if token else None
     if user_id is None:
         raise McpError(
-            ErrorData(
-                code=-32010,
-                message="Unauthorized",
-                data="principal_builder_error - no sub claim available",
-            )
+            code=-32010,
+            message="Unauthorized",
+            data="principal_builder_error - no sub claim available",
         )
 
     return Principal(
@@ -91,7 +87,7 @@ def create_example_server() -> FastMCP:
         return f"This is the engineering data for {region}!"
 
     @mcp.tool(description="Retrieve HR records")
-    def get_hr_records(department: Optional[str] = None) -> str:
+    def get_hr_records(department: str | None = None) -> str:
         if department:
             return f"This is the HR records for the {department} department!"
         return "This is the HR records for all departments!"

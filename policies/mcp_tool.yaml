@@ -58,7 +58,7 @@ resourcePolicy:
       ref: cerbos:///resources/mcp_server.json
   constants:
     local:
-      meta::availableActions:
+      availableActions:
         - resources/list
         - prompts/list
         - tools/list
